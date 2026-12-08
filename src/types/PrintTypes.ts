@@ -28,6 +28,7 @@ interface BrokerMessage {
         printerName: string;
         tipoTicket: string;
         content: InvoiceData;
+        copias: number,
     }
 }
 
@@ -63,8 +64,9 @@ interface ItemFactura {
   tipoproduccion: string;
   idcategoria: string;
   nombreproducto: string;
-  rendimientoestandar: string;
   foto: string;
+  anotacion: string;
+  rendimientoestandar: string;
   costo: string;
   valorunidad: string;
   cantidad: number;
@@ -149,7 +151,7 @@ interface IPrintService {
     listPrinter():Promise<ListPrintersResponse>;
     testPrinter(nameShare:string, callbacks?: { onStarted?: () => void; onFinished?: () => void; onFailed?: (error: any) => void }):Promise<PrintResponse>,
     viewLog():Promise<PrintResponse|null>,
-    ticketInvoice(nameShare:string, data:InvoiceData, callbacks?: { onStarted?: () => void; onFinished?: () => void; onFailed?: (error: any) => void }):Promise<PrintResponse>,
+    ticketInvoice(nameShare:string, data:InvoiceData, copias:number, callbacks?: { onStarted?: () => void; onFinished?: () => void; onFailed?: (error: any) => void }):Promise<PrintResponse>,
     openCashDrawer(nameShare:string):Promise<boolean>,
     statushardware(nameShare:string):Promise<PrintResponse>,
     ticketCredito(nameShare: string, data: InvoiceData):Promise<any>,

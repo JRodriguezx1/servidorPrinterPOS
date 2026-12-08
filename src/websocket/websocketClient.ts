@@ -136,7 +136,7 @@ export class BrokerClient {
 
 
     private async handlePrint(message:BrokerMessage) {
-        const { jobId, printerName, tipoTicket, content } = message.payload;  //el jobid es el identificador unico, el cual viene en el mensaje del broker, y se usará para enviar los ACK correspondientes a ese trabajo de impresión específico.
+        const { jobId, printerName, tipoTicket, content, copias } = message.payload;  //el jobid es el identificador unico, el cual viene en el mensaje del broker, y se usará para enviar los ACK correspondientes a ese trabajo de impresión específico.
         try {
             this.sendAck(jobId, "received");
              switch (tipoTicket) {
@@ -145,7 +145,7 @@ export class BrokerClient {
                     console.log("Respuesta testPrinter:", response);
                 break;
                 case "ticket":
-                    await this.printerService.ticketInvoice(printerName, content, { onStarted: () => this.sendAck(jobId, "printing"), onFinished: () => this.sendAck(jobId, "printed"), onFailed: (error) => this.sendAck(jobId, "failed", error.message) });
+                    await this.printerService.ticketInvoice(printerName, content, copias, { onStarted: () => this.sendAck(jobId, "printing"), onFinished: () => this.sendAck(jobId, "printed"), onFailed: (error) => this.sendAck(jobId, "failed", error.message) });
                 break;
                 case "comanda":
                     //await this.printerService.comanda(printerName, content);

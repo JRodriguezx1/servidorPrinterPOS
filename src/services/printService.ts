@@ -4,6 +4,7 @@ import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
 import { InvoiceData, IPrintService, ListPrintersResponse, DevicePOS, PrintResponse } from "types/PrintTypes";
 import { ThermalPrinter, PrinterTypes, CharacterSet } from "node-thermal-printer";
+import { randomUUID } from 'crypto';
 
 //import { Printer } from '@node-escpos/core';
 //import USB from '@node-escpos/usb-adapter';
@@ -12,6 +13,8 @@ import { ThermalPrinter, PrinterTypes, CharacterSet } from "node-thermal-printer
 
 interface PrintJob {
     id:string,
+    nameShare: string,
+    copies: number;
     build: (printer: ThermalPrinter)=> Promise<void>|void,  //el campo build es una funcion
     resolve: (value: PrintResponse)=>void,
     reject: (reason: any)=>void,
@@ -97,7 +100,7 @@ export class printService implements IPrintService{
     //TEST DE IMPRESION
     public async testPrinter(nameShare:string, callbacks?:{onStarted?:()=>void; onFinished?:()=>void; onFailed?:(err:any)=>void;}): Promise<PrintResponse>{
         return new Promise((resolve, reject)=>{
-            this.addToQueue((printer)=>{  //guarda funcion con el diseño del ticket
+            this.addToQueue(async (printer)=>{  //guarda funcion con el diseño del ticket
                 printer.clear();
                 // 1. Reset total de estilos
                 printer.setTextNormal(); 
@@ -127,7 +130,7 @@ export class printService implements IPrintService{
 
 
 
-    async ticketInvoice(nameShare:string, data:InvoiceData, callbacks?:{onStarted?:()=>void; onFinished?:()=>void; onFailed?:(err:any)=>void;}): Promise<PrintResponse>{
+    async ticketInvoice(nameShare:string, data:InvoiceData, copies: number = 1, callbacks?:{onStarted?:()=>void; onFinished?:()=>void; onFailed?:(err:any)=>void;}): Promise<PrintResponse>{
         let esEfectivo = false;
         return new Promise((resolve, reject)=>{
             this.addToQueue(async (printer)=>{  //guarda funcion con el diseño del ticket
@@ -182,8 +185,7 @@ export class printService implements IPrintService{
                 // ===============================
                 printer.alignCenter();
                 printer.println(`Cliente: ${data.cliente.nombre} ${data.cliente.apellido}`);
-                printer.println(`Documento: ${data.cliente.identificacion}`);
-                printer.println(`Telefono: ${data.cliente.telefono}`);
+                printer.println(`Documento: ${data.cliente.identificacion} - Tel: ${data.cliente.telefono}`);
                 printer.println(`Direccion: ${data.cliente.data1}`);
                 printer.alignCenter();
                 printer.println(`---------------------------------`);
@@ -202,7 +204,7 @@ export class printService implements IPrintService{
 
                 data.items.forEach(item => {
                     printer.alignCenter();
-                    printer.println(item.nombreproducto);
+                    printer.println(item.nombreproducto+(item.anotacion!=''?': '+item.anotacion:''));
                     printer.tableCustom([
                         { text: item.stock?.toString()||item.cantidad.toString(), align: "LEFT", width: 0.25 },
                         { text: `$${item.valorunidad}`, align: "LEFT", width: 0.3 },
@@ -226,7 +228,6 @@ export class printService implements IPrintService{
                 printer.println(`TOTAL: $ ${Number(data.total).toLocaleString()}`);
                 printer.bold(false);
                 printer.newLine();
-                printer.newLine();
                 // ===============================
                 // FORMA DE PAGO
                 // ===============================
@@ -240,6 +241,14 @@ export class printService implements IPrintService{
                     if(mp.idmediopago === '1')esEfectivo = true;
                 });
                 printer.newLine();
+
+                //OBSERVACION
+                printer.alignLeft();
+                printer.setTypeFontB();
+                printer.println(`Observacion: ${data.observacion}`);
+
+                printer.setTypeFontA();
+                printer.setTextSize(0, 0);
                 printer.alignCenter();
                 printer.println(`==========================`);
                 printer.newLine();
@@ -269,16 +278,20 @@ export class printService implements IPrintService{
 
                 esEfectivo?printer.openCashDrawer():'';
                 printer.cut();
-            }, resolve, reject, nameShare, callbacks); //pasamos la promesa
+            }, resolve, reject, nameShare, callbacks, copies); //pasamos la promesa
         });
     }
 
 
     //Funcion para añadir a cola, addToQueue ahora acepta los callbacks de la promesa 3 parametros como funciones
-    private addToQueue(builder: (printer: ThermalPrinter)=>void, resolve: (value: PrintResponse)=>void, reject: (reason: any)=>void, nameShare:string, callbacks?: { onStarted?: () => void; onFinished?: () => void; onFailed?: (error: any) => void }):PrintJob{
+    private addToQueue(builder: (printer: ThermalPrinter)=>Promise<void>|void, resolve: (value: PrintResponse)=>void, reject: (reason: any)=>void, nameShare:string, callbacks?: { onStarted?: () => void; onFinished?: () => void; onFailed?: (error: any) => void }, copies: number = 1):PrintJob{
+        if(!Number.isInteger(copies) || copies < 1 || copies > 10)throw new Error('Cantidad de copias no válida');
+        
         const job:PrintJob = { 
-            id: Date.now()+'', 
-            build: builder,
+            id: randomUUID(),
+            nameShare,
+            copies,
+            build: builder, //construccion de la impresion
             resolve,  //se guarda la referencia a la funcion resolve
             reject,
             onStarted: callbacks?.onStarted,
@@ -286,25 +299,31 @@ export class printService implements IPrintService{
             onFailed: callbacks?.onFailed
         };
         this.queue.push(job); //en el campo build guarda funcion con el diseño del ticket y los callbacks de las promesas
-        this.processQueue(nameShare);
+        this.processQueue();
         return job;
     }
 
 
-    private async processQueue(nameShare:string) {
-        if (this.isPrinting || this.queue.length === 0) return;
+    private async processQueue() {
+        if (this.isPrinting || this.queue.length === 0)return;
         this.isPrinting = true;
 
         const job = this.queue.shift();
-        if (!job) {
+        if(!job){
             this.isPrinting = false;
             return;
         }
 
-        job.onStarted && job.onStarted();
+        //job.onStarted && job.onStarted();
+
         const ticketFile = path.join(this.filePath, `ticket-${job.id}.bin`);
-        const printerPath = "\\\\localhost\\"+nameShare;
+
         try {
+            this.validatePrinterName(job.nameShare);
+            const printerPath = "\\\\localhost\\"+job.nameShare;
+            this.safeCallback(job.onStarted);
+            await fs.mkdir(this.filePath, {recursive:true}); // Si ya existe la carpeta, no pasa nada (gracias a recursive: true)
+
             let printer = new ThermalPrinter({
                     type: PrinterTypes.EPSON,  // O PrinterTypes.STAR
                     width: 48,
@@ -313,28 +332,29 @@ export class printService implements IPrintService{
                     removeSpecialCharacters: false,
                 });
 
-            job.build(printer); //ejecuta la funcion guardada
+            await job.build(printer); //ejecuta la funcion guardada
             /*const buffer = printer.getBuffer();
             // 3. Enviar el Buffer al spooler vía PowerShell mediante STDIN
             // Esto evita crear cualquier archivo en el disco.
             await this.sendBufferToPrinter(buffer, printerPath);*/
 
             //estas 4 lineas no van, si se activa el buffer anterior
-            await fs.mkdir(this.filePath, {recursive:true}); // Si ya existe la carpeta, no pasa nada (gracias a recursive: true)
+            
             await printer.execute();
-            await this.execPromise(`cmd /c copy /b "${ticketFile}" "${printerPath}"`);
+            for(let i = 0; i < job.copies; i++)
+                await this.execPromise(`cmd /c copy /b "${ticketFile}" "${printerPath}"`, {timeout: 15000, windowsHide: true});
 
             const res = {
                 ok: true,
                 jobId: job.id,
-                message: 'Impresión física completada',
+                message: 'Trabajo enviado a la impresora correctamente',
                 timestamp: new Date()
             }
 
             // --- ÉXITO ---
             job.resolve(res);  //Llamamos a la función resolve que guardamos antes y le pasamos PrintResponse
             this.bufferLog[0] = res;
-            job.onFinished && job.onFinished();
+            this.safeCallback(job.onFinished);
 
         } catch (er) {
             console.log('Error crítico en el proceso de impresión>>', er);
@@ -345,16 +365,17 @@ export class printService implements IPrintService{
                 timestamp: new Date()
             }
                 job.reject(res); // Resolvemos con ok: false para indicar fallo controlado
-                job.onFailed && job.onFailed(er);
                 this.bufferLog[0] = res;
+                this.safeCallback(job.onFailed, er);
         }finally{
             try {
                 await fs.unlink(ticketFile);
             } catch (er) { 
+            }finally {
+                this.isPrinting = false;
+                // 🔥 procesa siguiente automáticamente
+                void this.processQueue();
             }
-            this.isPrinting = false;
-        // 🔥 procesa siguiente automáticamente
-        this.processQueue(nameShare);
         }
 
     }
@@ -436,5 +457,21 @@ export class printService implements IPrintService{
 
         
        
+    }
+
+
+    private validatePrinterName(name: string): void {
+        if (!/^[a-zA-Z0-9_ -]{1,80}$/.test(name)) {
+            throw new Error('Nombre de impresora no válido');
+        }
+    }
+
+
+    private safeCallback<T extends unknown[]>(callback?: (...args: T) => void,...args: T): void{
+        try{
+            callback?.(...args);
+        }catch(error){
+            console.error('Error ejecutando callback:', error);
+        }
     }
 }

@@ -1,4 +1,4 @@
-import "module-alias/register"; //en modo dev comentar esta linea.
+//import "module-alias/register"; //en modo dev comentar esta linea.
 import { Server } from "@server/httpserver";
 import { RouterApp } from "@routes/router";
 import "@config/mongodb";
@@ -12,3 +12,5 @@ dotenv.config();
     new Server(3101, RouterApp.routes).start();
     brokerClient.connect();
 })();
+
+//npm run dev para correr en local en desarrollo
