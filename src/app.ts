@@ -14,3 +14,5 @@ dotenv.config();
 })();
 
 //npm run dev para correr en local en desarrollo
+//npm run build para compilar a js y automaticamente ejecuta el copy-assets
+//npm ci --omit=dev   comando para optimiar el node modules para distribucion

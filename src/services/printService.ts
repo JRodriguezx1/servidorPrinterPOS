@@ -2,7 +2,7 @@ import path, { join } from 'path';
 import  fs from 'fs/promises';  //modulo de archivos con mejora asincrona
 import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
-import { InvoiceData, IPrintService, ListPrintersResponse, DevicePOS, PrintResponse } from "types/PrintTypes";
+import { InvoiceData, IPrintService, ListPrintersResponse, DevicePOS, PrintResponse, GarantiaFactura } from "types/PrintTypes";
 import { ThermalPrinter, PrinterTypes, CharacterSet } from "node-thermal-printer";
 import { randomUUID } from 'crypto';
 
@@ -144,7 +144,6 @@ export class printService implements IPrintService{
                 printer.setTextSize(0, 0);
                 await printer.printImage(path.join(process.cwd(), "downloads", "logo.png"));
                 printer.newLine();
-                printer.newLine();
                 // ===============================
                 // ENCABEZADO
                 // ===============================
@@ -179,7 +178,6 @@ export class printService implements IPrintService{
                 printer.println(`Vendedor: ${data.vendedor}\n`);
                 printer.alignCenter();
                 printer.println(`---------------------------------`);
-                printer.newLine();
                 // ===============================
                 // CLIENTE
                 // ===============================
@@ -267,6 +265,10 @@ export class printService implements IPrintService{
                     printer.newLine();
                     printer.newLine();
                 }
+                // ===============================
+                // CONDICIONES DE GARANTIA
+                // ===============================
+                this.printWarranties(printer, data.garantias);
                 // ===============================
                 // FOOTER
                 // ===============================
@@ -460,12 +462,76 @@ export class printService implements IPrintService{
     }
 
 
+    private printWarranties(printer: ThermalPrinter, warranties?: GarantiaFactura[]): void {
+        if(!warranties?.length)return;
+        // Configuración de la sección
+        printer.setTypeFontB();
+        printer.setTextSize(0, 0);
+        printer.alignCenter();
+
+        printer.bold(true);
+        printer.println("CONDICIONES DE GARANTIA");
+        printer.bold(false);
+        printer.newLine();
+
+        warranties.forEach((warranty, index) => {
+            printer.alignLeft();
+            // Título de la garantía
+            printer.bold(true);
+            printer.println(warranty.titulo.trim());
+            printer.bold(false);
+
+            // Duración
+            const duration = this.formatWarrantyDuration(warranty.duracion, warranty.unidad_duracion);
+            if(duration)printer.println(`Tiempo de garantia: ${duration}`);
+            // Productos asociados
+            if(warranty.productos.length > 0){
+                printer.bold(true);
+                printer.println("Aplica para:");
+                printer.bold(false);
+                for(const product of warranty.productos)
+                    printer.println(`${product.cantidad} x ${product.nombre.trim()}`);
+                printer.newLine();
+            }
+
+            // Condiciones de garantía
+            const conditions = this.normalizeWarrantyText(warranty.condiciones);
+            if(conditions){
+                for(const line of conditions.split('\n')){
+                    if(line){
+                        printer.println(line);
+                    }else{
+                        printer.newLine();
+                    }
+                }
+            }
+
+            // Separar diferentes garantías
+            if(index < warranties.length - 1){
+                printer.newLine();
+                printer.drawLine();
+                printer.newLine();
+            }
+
+        });
+
+        // Cierre de la sección
+        printer.alignCenter();
+        printer.drawLine();
+        printer.newLine();
+
+        // Restaurar configuración
+        printer.setTypeFontA();
+        printer.setTextSize(0, 0);
+        printer.bold(false);
+    }
+
+
     private validatePrinterName(name: string): void {
         if (!/^[a-zA-Z0-9_ -]{1,80}$/.test(name)) {
             throw new Error('Nombre de impresora no válido');
         }
     }
-
 
     private safeCallback<T extends unknown[]>(callback?: (...args: T) => void,...args: T): void{
         try{
@@ -474,4 +540,28 @@ export class printService implements IPrintService{
             console.error('Error ejecutando callback:', error);
         }
     }
+
+    private formatWarrantyDuration(duration: GarantiaFactura['duracion'], unit: GarantiaFactura['unidad_duracion']): string|null{
+        if(duration === null || unit === null)return null;
+        const units = {
+            DIAS: { singular: 'día', plural: 'días' },
+            MESES: { singular: 'mes', plural: 'meses' },
+            ANIOS: { singular: 'año', plural: 'años' }
+        } as const;
+
+        const label = duration === 1 ? units[unit].singular : units[unit].plural;
+        return `${duration} ${label}`;
+    }
+
+    private normalizeWarrantyText(text: string): string{
+        return text
+            .replace(/\r\n?/g, '\n')
+            .replace(/[ \t]+/g, ' ')
+            .split('\n')
+            .map(line => line.trim())
+            .join('\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
 }

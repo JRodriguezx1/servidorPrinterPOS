@@ -82,6 +82,18 @@ interface ItemFactura {
   descuento: number;
   total: number;
 }
+interface GarantiaFactura {
+    idgarantia: number;
+    titulo: string;
+    condiciones: string;
+    duracion: number | null;
+    unidad_duracion: 'DIAS' | 'MESES' | 'ANIOS' | null;
+    productos: {
+        idproducto: number;
+        nombre: string;
+        cantidad: number;
+    }[];
+}
 interface MedioPago {
   idmediopago: string;
   mediopago: string;
@@ -137,6 +149,7 @@ interface InvoiceData {
   cufe?: string;
   link?: string;
   items: ItemFactura[];
+  garantias?: GarantiaFactura[];
   mediospago: MedioPago[];
 }
 
@@ -163,5 +176,6 @@ export{
     ListPrintersResponse,
     BrokerMessage,
     InvoiceData,
+    GarantiaFactura,
     IPrintService
 }

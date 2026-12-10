@@ -33,7 +33,7 @@ export class printController {
         const {nameShare} = req.params;
         if(Array.isArray(nameShare))return res.status(400).json({ message: "Nombre compartido inválido" });
         try {
-            const response = await printerService.ticketInvoice(nameShare, req.body);
+            const response = await printerService.ticketInvoice(nameShare, req.body, 1);
             res.json(response);
         } catch (error) {
             res.json(error);
